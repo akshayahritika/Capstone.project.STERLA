@@ -1,0 +1,289 @@
+ ├─ /client
+ │   ├─ /src
+ │   │   ├─ /components
+ │   │   │   ├─ GradeSubjectSelector.jsx
+ │   │   │   ├─ AssignmentList.jsx
+ │   │   │   ├─ Navbar.jsx
+ │   │   │   └─ ProtectedRoute.jsx
+ │   │   ├─ /pages
+ │   │   │   ├─ Login.jsx
+ │   │   │   ├─ Register.jsx
+ │   │   │   ├─ Dashboard.jsx
+ │   │   │   └─ AssignmentPage.jsx
+ │   │   ├─ App.jsx
+ │   │   ├─ index.jsx
+ │   │   └─ firebase.js
+ │   └─ package.json
+ ├─ /functions
+ │   ├─ index.js
+ │   └─ package.json
+ └─ README.mdimport { initializeApp } from "firebase/app";
+import { getAuth } from "firebase/auth";
+import { getFirestore } from "firebase/firestore";
+import { getStorage } from "firebase/storage";
+
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_AUTH_DOMAIN",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_STORAGE_BUCKET",
+  messagingSenderId: "YOUR_MSG_ID",
+  appId: "YOUR_APP_ID"
+};
+
+const app = initializeApp(firebaseConfig);
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+export const storage = getStorage(app);import React from 'react';
+
+const SUBJECTS = ['English','Hindi','Maths','Physics','Chemistry','Biology','Social','Computers'];
+const GRADES = Array.from({length:12},(_,i)=>i+1);
+
+export default function GradeSubjectSelector({context,setContext}) {
+  const update = (k,v) => setContext(prev => ({...prev,[k]:v}));
+
+  return (
+    <div className="flex space-x-4 mb-4">
+      <div>
+        <label>Grade</label>
+        <select value={context.grade || ''} onChange={e => update('grade', e.target.value)} className="ml-2 p-2 border rounded">
+          <option value="">Select grade</option>
+          {GRADES.map(g => <option key={g} value={g}>{g}</option>)}
+        </select>
+      </div>
+      <div>
+        <label>Subject</label>
+        <select value={context.subject || ''} onChange={e => update('subject', e.target.value)} className="ml-2 p-2 border rounded">
+          <option value="">Select subject</option>
+          {SUBJECTS.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
+      </div>
+    </div>
+  );
+}import React from 'react';
+import { auth } from '../firebase';
+import { useNavigate } from 'react-router-dom';
+
+export default function Navbar() {
+  const navigate = useNavigate();
+  const logout = async () => {
+    await auth.signOut();
+    navigate('/login');
+  }
+  return (
+    <nav className="bg-blue-600 text-white p-4 flex justify-between">
+      <h1 className="font-bold">STERLA</h1>
+      <button onClick={logout} className="bg-red-500 px-3 py-1 rounded">Logout</button>
+    </nav>
+  );
+}import React from 'react';
+import { Navigate } from 'react-router-dom';
+import { auth } from '../firebase';
+
+export default function ProtectedRoute({children}) {
+  const user = auth.currentUser;
+  if(!user) return <Navigate to="/login" />;
+  return children;
+}import React, { useState } from 'react';
+import { auth } from '../firebase';
+import { signInWithEmailAndPassword } from 'firebase/auth';
+import { useNavigate } from 'react-router-dom';
+
+export default function Login() {
+  const [email,setEmail] = useState('');
+  const [password,setPassword] = useState('');
+  const navigate = useNavigate();
+
+  const login = async () => {
+    try{
+      await signInWithEmailAndPassword(auth,email,password);
+      navigate('/');
+    }catch(e){
+      alert(e.message);
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-center justify-center h-screen">
+      <h2 className="text-2xl mb-4">Login</h2>
+      <input type="email" placeholder="Email" value={email} onChange={e=>setEmail(e.target.value)} className="mb-2 p-2 border rounded"/>
+      <input type="password" placeholder="Password" value={password} onChange={e=>setPassword(e.target.value)} className="mb-2 p-2 border rounded"/>
+      <button onClick={login} className="bg-blue-600 text-white px-4 py-2 rounded">Login</button>
+    </div>
+  );
+}import React, { useState } from 'react';
+import { auth, db } from '../firebase';
+import { createUserWithEmailAndPassword } from 'firebase/auth';
+import { doc, setDoc } from 'firebase/firestore';
+import { useNavigate } from 'react-router-dom';
+
+export default function Register() {
+  const [email,setEmail] = useState('');
+  const [password,setPassword] = useState('');
+  const [role,setRole] = useState('student');
+  const navigate = useNavigate();
+
+  const register = async () => {
+    try{
+      const res = await createUserWithEmailAndPassword(auth,email,password);
+      await setDoc(doc(db,'users',res.user.uid), {email,role});
+      navigate('/');
+    }catch(e){ alert(e.message); }
+  }
+
+  return (
+    <div className="flex flex-col items-center justify-center h-screen">
+      <h2 className="text-2xl mb-4">Register</h2>
+      <input type="email" placeholder="Email" value={email} onChange={e=>setEmail(e.target.value)} className="mb-2 p-2 border rounded"/>
+      <input type="password" placeholder="Password" value={password} onChange={e=>setPassword(e.target.value)} className="mb-2 p-2 border rounded"/>
+      <select value={role} onChange={e=>setRole(e.target.value)} className="mb-2 p-2 border rounded">
+        <option value="student">Student</option>
+        <option value="teacher">Teacher</option>
+      </select>
+      <button onClick={register} className="bg-green-600 text-white px-4 py-2 rounded">Register</button>
+    </div>
+  );
+}import React, { useState, useEffect } from 'react';
+import { db, auth } from '../firebase';
+import { collection, getDoc, doc } from 'firebase/firestore';
+import GradeSubjectSelector from '../components/GradeSubjectSelector';
+import AssignmentPage from './AssignmentPage';
+
+export default function Dashboard() {
+  const [context,setContext] = useState({});
+  const [role,setRole] = useState(null);
+
+  useEffect(()=>{
+    const fetchRole = async () => {
+      const docRef = doc(db,'users',auth.currentUser.uid);
+      const snap = await getDoc(docRef);
+      if(snap.exists()) setRole(snap.data().role);
+    }
+    fetchRole();
+  },[]);
+
+  return (
+    <div className="p-4">
+      <GradeSubjectSelector context={context} setContext={setContext} />
+      {context.grade && context.subject && <AssignmentPage context={context} role={role} />}
+    </div>
+  );
+}import React, { useState, useEffect } from 'react';
+import { db, storage, auth } from '../firebase';
+import { collection, addDoc, getDocs, query, where, serverTimestamp } from 'firebase/firestore';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+
+export default function AssignmentPage({ context, role }) {
+  const [assignments,setAssignments] = useState([]);
+  const [file,setFile] = useState(null);
+  const [loading,setLoading] = useState(false);
+  const [title,setTitle] = useState('');
+  const [dueDate,setDueDate] = useState('');
+
+  const fetchAssignments = async () => {
+    const q = query(collection(db,'assignments'),where('grade','==',parseInt(context.grade)),where('subject','==',context.subject));
+    const snap = await getDocs(q);
+    setAssignments(snap.docs.map(d=>({id:d.id,...d.data()})));
+  }
+
+  useEffect(()=>{ if(context.grade && context.subject) fetchAssignments(); },[context]);
+
+  const submitFile = async (assignmentId) => {
+    if(!file) return alert('Select a file first');
+    setLoading(true);
+    const storageRef = ref(storage, `submissions/${assignmentId}/${auth.currentUser.uid}_${file.name}`);
+    await uploadBytes(storageRef,file);
+    const url = await getDownloadURL(storageRef);
+    await addDoc(collection(db,'submissions'),{
+      assignmentId, studentId: auth.currentUser.uid, fileURL:url, timestamp:serverTimestamp()
+    });
+    alert('Submitted!');
+    setFile(null);
+    setLoading(false);
+  }
+
+  const createAssignment = async () => {
+    if(!title) return alert('Title required');
+    await addDoc(collection(db,'assignments'),{
+      title, grade: parseInt(context.grade), subject: context.subject, dueDate, createdAt: serverTimestamp()
+    });
+    setTitle(''); setDueDate('');
+    fetchAssignments();
+  }
+
+  return (
+    <div>
+      {role==='teacher' && (
+        <div className="mb-4 p-2 border rounded">
+          <h3>Create Assignment</h3>
+          <input type="text" placeholder="Title" value={title} onChange={e=>setTitle(e.target.value)} className="border p-1 rounded mb-1"/>
+          <input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)} className="border p-1 rounded mb-1"/>
+          <button onClick={createAssignment} className="bg-blue-600 text-white px-3 py-1 rounded">Create</button>
+        </div>
+      )}
+      <h2>Assignments ({context.subject} — Grade {context.grade})</h2>
+      {assignments.map(a=>(
+        <div key={a.id} className="border p-2 mb-2 rounded">
+          <p><strong>{a.title}</strong></p>
+          <p>Due: {a.dueDate || 'N/A'}</p>
+          {role==='student' && (
+            <>
+              <input type="file" onChange={e=>setFile(e.target.files[0])} className="mb-2" />
+              <button onClick={()=>submitFile(a.id)} disabled={loading} className="px-3 py-1 bg-green-600 text-white rounded">{loading?'Submitting...':'Submit'}</button>
+            </>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}import React from 'react';
+import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import Login from './pages/Login';
+import Register from './pages/Register';
+import Dashboard from './pages/Dashboard';
+import Navbar from './components/Navbar';
+import ProtectedRoute from './components/ProtectedRoute';
+
+export default function App() {
+  return (
+    <Router>
+      <Navbar />
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+      </Routes>
+    </Router>
+  );
+}const functions = require('firebase-functions');
+const express = require('express');
+const cors = require('cors');
+const admin = require('firebase-admin');
+admin.initializeApp();
+const db = admin.firestore();
+
+const app = express();
+app.use(cors({origin:true}));
+app.use(express.json());
+
+app.post('/create-assignment', async(req,res)=>{
+  const { title, grade, subject, dueDate } = req.body;
+  if(!title||!grade||!subject) return res.status(400).json({error:'missing fields'});
+  try{
+    const doc = await db.collection('assignments').add({title,grade,subject,dueDate,createdAt:admin.firestore.FieldValue.serverTimestamp()});
+    res.json({id:doc.id});
+  }catch(e){ res.status(500).json({error:e.message}); }
+});
+
+app.get('/list-assignments', async(req,res)=>{
+  const { grade, subject } = req.query;
+  if(!grade||!subject) return res.status(400).json({error:'missing'});
+  try{
+    const snap = await db.collection('assignments').where('grade','==',parseInt(grade)).where('subject','==',subject).get();
+    const assignments = snap.docs.map(d=>({id:d.id,...d.data()}));
+    res.json({assignments});
+  }catch(e){ res.status(500).json({error:e.message}); }
+});
+
+exports.api = functions.https.onRequest(app);
+
